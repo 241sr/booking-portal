@@ -198,8 +198,9 @@
     }
 
     async function signOut() {
-      await sb.auth.signOut();
-      showToast("Logged out");
+    await sb.auth.signOut().catch(() => {});
+    handleSession(null);
+    showToast("Logged out");
     }
 
     // --- DATA LOADING ---
@@ -209,6 +210,7 @@
     }
 
     async function loadEvents() {
+      if (document.activeElement?.id?.startsWith("seats-")) return;
       const { data, error } = await sb.rpc("get_events_with_availability");
       if (error) return showToast(error.message, true);
 
