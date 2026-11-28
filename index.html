@@ -170,7 +170,10 @@
 
     liveChannel
       .on("broadcast", { event: "refresh" }, () => {
-        if (currentUser) loadEvents();
+        if (currentUser) {
+          loadEvents();
+          if (activeLedgerEvent) refreshLedger();
+        }
       })
       .subscribe();
 
@@ -206,18 +209,33 @@
     }
 
 
-    async function openLedger(eventId, eventName, capacity, activeHolds, confirmed, available) {
+    let activeLedgerEvent = null;
+
+    function openLedger(eventId, eventName, capacity) {
+      activeLedgerEvent = { id: eventId, name: eventName, capacity };
       document.getElementById("ledger-title").textContent = `Organiser Ledger — ${eventName}`;
-      document.getElementById("ledger-summary").textContent =
-        `Capacity: ${capacity}  |  Active Holds: ${activeHolds}  |  Confirmed: ${confirmed}  |  Available: ${available} (Read-only)`;
       document.getElementById("ledger-content").innerHTML = "Loading...";
       document.getElementById("ledger-modal").classList.remove("hidden");
+      refreshLedger();
+    }
 
-      const { data, error } = await sb.rpc("get_event_ledger", { p_event_id: eventId });
+    async function refreshLedger() {
+      if (!activeLedgerEvent) return;
+      const { id, capacity } = activeLedgerEvent;
+
+      const { data, error } = await sb.rpc("get_event_ledger", { p_event_id: id });
       if (error) {
         document.getElementById("ledger-content").innerHTML = `<p style="color:#ef4444;">${escapeHtml(error.message)}</p>`;
         return;
       }
+
+      // Recalculate live summary directly from the ledger rows
+      const activeHolds = data.filter(r => r.effective_status === "HELD").reduce((s, r) => s + r.seats, 0);
+      const confirmed = data.filter(r => r.effective_status === "CONFIRMED").reduce((s, r) => s + r.seats, 0);
+      const available = capacity - activeHolds - confirmed;
+
+      document.getElementById("ledger-summary").textContent =
+        `Capacity: ${capacity}  |  Active Holds: ${activeHolds}  |  Confirmed: ${confirmed}  |  Available: ${available} (Read-only)`;
 
       if (!data.length) {
         document.getElementById("ledger-content").innerHTML = `<p class="muted">No holds or bookings recorded for this event yet.</p>`;
@@ -252,6 +270,7 @@
     }
 
     function closeLedger() {
+      activeLedgerEvent = null;
       document.getElementById("ledger-modal").classList.add("hidden");
     }
 
@@ -462,6 +481,7 @@
     setInterval(() => {
       if (currentUser && document.activeElement.tagName !== "INPUT") {
         loadAll();
+        if (activeLedgerEvent) refreshLedger();
       }
     }, 3000);
     initAuth();
