@@ -139,6 +139,20 @@
     let eventsMap = {};
     // Store one idempotency key per hold in memory so retries reuse the exact same key (G3)
     const idempotencyKeys = {};
+    // Instant live sync across all open windows
+    const liveChannel = sb.channel("live-seats", {
+      config: { broadcast: { self: false } }
+    });
+
+    liveChannel
+      .on("broadcast", { event: "refresh" }, () => {
+        if (currentUser) loadEvents();
+      })
+      .subscribe();
+
+    function notifyOtherUsers() {
+      liveChannel.send({ type: "broadcast", event: "refresh", payload: {} });
+    }
 
     function showToast(msg, isError = false) {
       const t = document.getElementById("toast");
@@ -291,9 +305,11 @@
         p_seats: seats,
         p_ttl_seconds: 120
       });
-      if (error) return showToast(error.message, true);
+      if (error) {
+        loadAll(); // Immediately update the stale seat count on screen
+        return showToast(error.message, true);
+      }
 
-      // Prepare an idempotency key for this hold
       idempotencyKeys[data.id] = crypto.randomUUID();
       showToast(`Held ${seats} seat(s) for 2 minutes!`);
       loadAll();
@@ -356,6 +372,11 @@
     }
 
     setInterval(updateTimers, 1000);
+    setInterval(() => {
+      if (currentUser && document.activeElement.tagName !== "INPUT") {
+        loadAll();
+      }
+    }, 3000);
     initAuth();
   </script>
 </body>
