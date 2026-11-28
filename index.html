@@ -104,7 +104,7 @@
         <div class="row">
           <input id="event-name" type="text" placeholder="Event name (e.g., Coldplay Concert)" />
           <input id="event-capacity" type="number" min="1" placeholder="Total seats (e.g., 10)" style="max-width: 180px;" />
-          <button onclick="createEvent()">Create Event</button>
+          <button onclick="handleCreateEvent()">Create Event</button>
         </div>
       </div>
 
@@ -264,7 +264,7 @@
     }
 
     // --- ACTIONS ---
-    async function createEvent() {
+    async function handleCreateEvent() { {
       const name = document.getElementById("event-name").value.trim();
       const capacity = parseInt(document.getElementById("event-capacity").value, 10);
       if (!name || !capacity || capacity < 1) {
