@@ -1,0 +1,362 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Seat Booking Challenge</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --border: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --primary: #3b82f6;
+      --primary-hover: #2563eb;
+      --success: #10b981;
+      --warning: #f59e0b;
+      --danger: #ef4444;
+    }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); padding: 20px; }
+    .container { max-width: 960px; margin: 0 auto; }
+    header {
+      display: flex; justify-content: space-between; align-items: center;
+      border-bottom: 1px solid var(--border); padding-bottom: 14px; margin-bottom: 24px;
+      flex-wrap: wrap; gap: 10px;
+    }
+    h1, h2, h3 { margin: 0 0 12px 0; }
+    .card {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 10px; padding: 18px; margin-bottom: 18px;
+    }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 18px; }
+    .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+    input {
+      background: var(--bg); border: 1px solid var(--border); color: var(--text);
+      padding: 9px 12px; border-radius: 6px; font-size: 14px; flex: 1; min-width: 120px;
+    }
+    button {
+      background: var(--primary); color: #fff; border: none; padding: 9px 14px;
+      border-radius: 6px; cursor: pointer; font-weight: 600; font-size: 14px;
+    }
+    button:hover { background: var(--primary-hover); }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    .btn-success { background: var(--success); }
+    .btn-success:hover { background: #059669; }
+    .btn-danger { background: var(--danger); }
+    .btn-danger:hover { background: #dc2626; }
+    .btn-outline { background: transparent; border: 1px solid var(--border); color: var(--text); }
+    .btn-outline:hover { background: var(--border); }
+    .badge {
+      display: inline-block; padding: 3px 8px; border-radius: 999px;
+      font-size: 12px; font-weight: 700; text-transform: uppercase;
+    }
+    .badge-HELD { background: rgba(245, 158, 11, 0.2); color: var(--warning); }
+    .badge-CONFIRMED { background: rgba(16, 185, 129, 0.2); color: var(--success); }
+    .badge-CANCELLED, .badge-EXPIRED { background: rgba(148, 163, 184, 0.2); color: var(--muted); }
+    .muted { color: var(--muted); font-size: 13px; }
+    .timer { font-family: monospace; font-size: 15px; font-weight: 700; color: var(--warning); }
+    #toast {
+      position: fixed; bottom: 20px; right: 20px; padding: 12px 18px;
+      border-radius: 8px; font-weight: 600; display: none; z-index: 100; max-width: 360px;
+    }
+    .hidden { display: none !important; }
+    .item {
+      border: 1px solid var(--border); border-radius: 8px; padding: 14px;
+      margin-bottom: 12px; background: rgba(15, 23, 42, 0.45);
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>Seat Booking System</h1>
+        <div id="user-info" class="muted">Not signed in</div>
+      </div>
+      <div class="row">
+        <button id="btn-refresh" class="btn-outline hidden" onclick="loadAll()">Refresh Data</button>
+        <button id="btn-logout" class="btn-danger hidden" onclick="signOut()">Log Out</button>
+      </div>
+    </header>
+
+    <!-- AUTH SECTION -->
+    <div id="auth-section" class="card" style="max-width: 440px; margin: 40px auto;">
+      <h2>Sign In / Sign Up</h2>
+      <p class="muted" style="margin-bottom: 14px;">Create an account or log in to browse and book seats.</p>
+      <div style="display: flex; flex-direction: column; gap: 10px;">
+        <input id="auth-email" type="email" placeholder="Email address" />
+        <input id="auth-password" type="password" placeholder="Password (min 6 chars)" />
+        <div class="row">
+          <button onclick="signIn()" style="flex:1;">Log In</button>
+          <button onclick="signUp()" class="btn-success" style="flex:1;">Sign Up</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- MAIN APP SECTION -->
+    <div id="app-section" class="hidden">
+      <!-- CREATE EVENT -->
+      <div class="card">
+        <h3>Create New Event</h3>
+        <div class="row">
+          <input id="event-name" type="text" placeholder="Event name (e.g., Coldplay Concert)" />
+          <input id="event-capacity" type="number" min="1" placeholder="Total seats (e.g., 10)" style="max-width: 180px;" />
+          <button onclick="createEvent()">Create Event</button>
+        </div>
+      </div>
+
+      <div class="grid">
+        <!-- BROWSE EVENTS -->
+        <div class="card">
+          <h3>Live Events</h3>
+          <div id="events-list" class="muted">Loading events...</div>
+        </div>
+
+        <!-- MY BOOKINGS -->
+        <div class="card">
+          <h3>My Holds & Bookings</h3>
+          <div id="bookings-list" class="muted">Loading bookings...</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast"></div>
+
+  <script>
+    // =========================================================
+    // PASTE YOUR TWO SUPABASE KEYS BELOW
+    // =========================================================
+    const SUPABASE_URL = "https://kafbgvclntphwqluqsba.supabase.co/rest/v1/";
+    const SUPABASE_ANON_KEY = "sb_publishable_Kv_2-ur50oD_enYkLvZrzg_4sUS_-zS";
+    // =========================================================
+
+    const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+    let currentUser = null;
+    let eventsMap = {};
+    // Store one idempotency key per hold in memory so retries reuse the exact same key (G3)
+    const idempotencyKeys = {};
+
+    function showToast(msg, isError = false) {
+      const t = document.getElementById("toast");
+      t.textContent = msg;
+      t.style.background = isError ? "#ef4444" : "#10b981";
+      t.style.display = "block";
+      setTimeout(() => { t.style.display = "none"; }, 3500);
+    }
+
+    // --- AUTH ---
+    async function initAuth() {
+      const { data: { session } } = await sb.auth.getSession();
+      handleSession(session);
+      sb.auth.onAuthStateChange((_event, session) => handleSession(session));
+    }
+
+    function handleSession(session) {
+      currentUser = session?.user || null;
+      document.getElementById("auth-section").classList.toggle("hidden", !!currentUser);
+      document.getElementById("app-section").classList.toggle("hidden", !currentUser);
+      document.getElementById("btn-logout").classList.toggle("hidden", !currentUser);
+      document.getElementById("btn-refresh").classList.toggle("hidden", !currentUser);
+      document.getElementById("user-info").textContent = currentUser
+        ? `Signed in as ${currentUser.email}`
+        : "Not signed in";
+      if (currentUser) loadAll();
+    }
+
+    async function signUp() {
+      const email = document.getElementById("auth-email").value.trim();
+      const password = document.getElementById("auth-password").value;
+      const { error } = await sb.auth.signUp({ email, password });
+      if (error) return showToast(error.message, true);
+      showToast("Account created & signed in!");
+    }
+
+    async function signIn() {
+      const email = document.getElementById("auth-email").value.trim();
+      const password = document.getElementById("auth-password").value;
+      const { error } = await sb.auth.signInWithPassword({ email, password });
+      if (error) return showToast(error.message, true);
+      showToast("Logged in!");
+    }
+
+    async function signOut() {
+      await sb.auth.signOut();
+      showToast("Logged out");
+    }
+
+    // --- DATA LOADING ---
+    async function loadAll() {
+      await loadEvents();
+      await loadMyBookings();
+    }
+
+    async function loadEvents() {
+      const { data, error } = await sb.rpc("get_events_with_availability");
+      if (error) return showToast(error.message, true);
+
+      eventsMap = {};
+      const container = document.getElementById("events-list");
+      if (!data.length) {
+        container.innerHTML = `<p class="muted">No events yet. Create one above!</p>`;
+        return;
+      }
+
+      container.innerHTML = data.map(ev => {
+        eventsMap[ev.id] = ev.name;
+        return `
+          <div class="item">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+              <strong>${escapeHtml(ev.name)}</strong>
+              <span class="badge badge-CONFIRMED">${ev.available_seats} / ${ev.capacity} available</span>
+            </div>
+            <div class="muted" style="margin-bottom:10px;">
+              Active Holds: ${ev.active_holds} &nbsp;|&nbsp; Confirmed: ${ev.confirmed_bookings}
+            </div>
+            <div class="row">
+              <input id="seats-${ev.id}" type="number" min="1" max="${ev.available_seats || 1}" value="1" style="max-width:80px;" />
+              <button onclick="placeHold('${ev.id}')" ${ev.available_seats <= 0 ? "disabled" : ""}>
+                Hold Seats (2 min)
+              </button>
+            </div>
+          </div>
+        `;
+      }).join("");
+    }
+
+    async function loadMyBookings() {
+      const { data, error } = await sb
+        .from("bookings")
+        .select("*")
+        .order("created_at", { ascending: false });
+      if (error) return showToast(error.message, true);
+
+      const container = document.getElementById("bookings-list");
+      if (!data.length) {
+        container.innerHTML = `<p class="muted">You have no holds or bookings yet.</p>`;
+        return;
+      }
+
+      container.innerHTML = data.map(b => {
+        const isHeld = b.status === "HELD";
+        const isConfirmed = b.status === "CONFIRMED";
+        const evName = eventsMap[b.event_id] || "Event";
+
+        return `
+          <div class="item">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+              <strong>${escapeHtml(evName)} (${b.seats} seat${b.seats > 1 ? "s" : ""})</strong>
+              <span class="badge badge-${b.status}">${b.status}</span>
+            </div>
+            ${isHeld ? `<div class="muted" style="margin-bottom:8px;">Expires in: <span class="timer" data-expires="${b.expires_at}">--:--</span></div>` : ""}
+            <div class="row">
+              ${isHeld ? `<button class="btn-success" onclick="confirmHold('${b.id}')">Confirm Booking</button>` : ""}
+              ${(isHeld || isConfirmed) ? `<button class="btn-danger" onclick="cancelBooking('${b.id}')">Cancel</button>` : ""}
+            </div>
+          </div>
+        `;
+      }).join("");
+
+      updateTimers();
+    }
+
+    // --- ACTIONS ---
+    async function createEvent() {
+      const name = document.getElementById("event-name").value.trim();
+      const capacity = parseInt(document.getElementById("event-capacity").value, 10);
+      if (!name || !capacity || capacity < 1) {
+        return showToast("Enter a valid event name and capacity", true);
+      }
+
+      const { error } = await sb.from("events").insert({
+        name,
+        capacity,
+        created_by: currentUser.id
+      });
+      if (error) return showToast(error.message, true);
+
+      document.getElementById("event-name").value = "";
+      document.getElementById("event-capacity").value = "";
+      showToast("Event created!");
+      loadAll();
+    }
+
+    async function placeHold(eventId) {
+      const seats = parseInt(document.getElementById(`seats-${eventId}`).value, 10);
+      const { data, error } = await sb.rpc("create_hold", {
+        p_event_id: eventId,
+        p_seats: seats,
+        p_ttl_seconds: 120
+      });
+      if (error) return showToast(error.message, true);
+
+      // Prepare an idempotency key for this hold
+      idempotencyKeys[data.id] = crypto.randomUUID();
+      showToast(`Held ${seats} seat(s) for 2 minutes!`);
+      loadAll();
+    }
+
+    async function confirmHold(holdId) {
+      if (!idempotencyKeys[holdId]) {
+        idempotencyKeys[holdId] = crypto.randomUUID();
+      }
+      const { error } = await sb.rpc("confirm_hold", {
+        p_hold_id: holdId,
+        p_idempotency_key: idempotencyKeys[holdId]
+      });
+      if (error) return showToast(error.message, true);
+
+      showToast("Booking confirmed!");
+      loadAll();
+    }
+
+    async function cancelBooking(bookingId) {
+      const { error } = await sb.rpc("cancel_booking", {
+        p_booking_id: bookingId
+      });
+      if (error) return showToast(error.message, true);
+
+      showToast("Cancelled — seats returned to inventory.");
+      loadAll();
+    }
+
+    // --- LIVE COUNTDOWN TIMERS ---
+    function updateTimers() {
+      const timers = document.querySelectorAll(".timer[data-expires]");
+      let anyJustExpired = false;
+
+      timers.forEach(el => {
+        const diffMs = new Date(el.dataset.expires).getTime() - Date.now();
+        if (diffMs <= 0) {
+          if (el.textContent !== "EXPIRED") {
+            el.textContent = "EXPIRED";
+            anyJustExpired = true;
+          }
+        } else {
+          const secs = Math.floor(diffMs / 1000);
+          const m = String(Math.floor(secs / 60)).padStart(2, "0");
+          const s = String(secs % 60).padStart(2, "0");
+          el.textContent = `${m}:${s}`;
+        }
+      });
+
+      // Auto-refresh availability when a hold expires
+      if (anyJustExpired && currentUser) {
+        setTimeout(loadAll, 500);
+      }
+    }
+
+    function escapeHtml(str) {
+      return String(str).replace(/[&<>"']/g, m => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+      }[m]));
+    }
+
+    setInterval(updateTimers, 1000);
+    initAuth();
+  </script>
+</body>
+</html>
