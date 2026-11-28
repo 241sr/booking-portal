@@ -67,6 +67,17 @@
       border: 1px solid var(--border); border-radius: 8px; padding: 14px;
       margin-bottom: 12px; background: rgba(15, 23, 42, 0.45);
     }
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(0, 0, 0, 0.72);
+      display: flex; align-items: center; justify-content: center; z-index: 200; padding: 16px;
+    }
+    .modal-box {
+      background: var(--card); border: 1px solid var(--border); border-radius: 12px;
+      width: 100%; max-width: 760px; max-height: 85vh; overflow-y: auto; padding: 20px;
+    }
+    table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 13px; }
+    th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); font-weight: 600; }
   </style>
 </head>
 <body>
@@ -121,6 +132,19 @@
           <div id="bookings-list" class="muted">Loading bookings...</div>
         </div>
       </div>
+    </div>
+  </div>
+  <!-- READ-ONLY ORGANISER LEDGER MODAL -->
+  <div id="ledger-modal" class="modal-backdrop hidden" onclick="if(event.target === this) closeLedger()">
+    <div class="modal-box">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+        <div>
+          <h3 id="ledger-title" style="margin:0;">Organiser Ledger</h3>
+          <div id="ledger-summary" class="muted" style="margin-top:4px;"></div>
+        </div>
+        <button class="btn-outline" onclick="closeLedger()">Close</button>
+      </div>
+      <div id="ledger-content" class="muted">Loading...</div>
     </div>
   </div>
 
@@ -181,6 +205,56 @@
       if (currentUser) loadAll();
     }
 
+
+    async function openLedger(eventId, eventName, capacity, activeHolds, confirmed, available) {
+      document.getElementById("ledger-title").textContent = `Organiser Ledger — ${eventName}`;
+      document.getElementById("ledger-summary").textContent =
+        `Capacity: ${capacity}  |  Active Holds: ${activeHolds}  |  Confirmed: ${confirmed}  |  Available: ${available} (Read-only)`;
+      document.getElementById("ledger-content").innerHTML = "Loading...";
+      document.getElementById("ledger-modal").classList.remove("hidden");
+
+      const { data, error } = await sb.rpc("get_event_ledger", { p_event_id: eventId });
+      if (error) {
+        document.getElementById("ledger-content").innerHTML = `<p style="color:#ef4444;">${escapeHtml(error.message)}</p>`;
+        return;
+      }
+
+      if (!data.length) {
+        document.getElementById("ledger-content").innerHTML = `<p class="muted">No holds or bookings recorded for this event yet.</p>`;
+        return;
+      }
+
+      const fmt = (ts) => ts ? new Date(ts).toLocaleString() : "—";
+      document.getElementById("ledger-content").innerHTML = `
+        <table>
+          <thead>
+            <tr>
+              <th>User</th>
+              <th>Seats</th>
+              <th>Status</th>
+              <th>Held At</th>
+              <th>Confirmed At</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${data.map(row => `
+              <tr>
+                <td>${escapeHtml(row.user_email)}</td>
+                <td>${row.seats}</td>
+                <td><span class="badge badge-${row.effective_status}">${row.effective_status}</span></td>
+                <td>${fmt(row.created_at)}</td>
+                <td>${fmt(row.confirmed_at)}</td>
+              </tr>
+            `).join("")}
+          </tbody>
+        </table>
+      `;
+    }
+
+    function closeLedger() {
+      document.getElementById("ledger-modal").classList.add("hidden");
+    }
+
     async function signUp() {
       const email = document.getElementById("auth-email").value.trim();
       const password = document.getElementById("auth-password").value;
@@ -221,6 +295,12 @@
         return;
       }
 
+      // Keep any seat numbers the user already typed
+      const savedInputs = {};
+      document.querySelectorAll('input[id^="seats-"]').forEach(inp => {
+        savedInputs[inp.id] = inp.value;
+      });
+
       container.innerHTML = data.map(ev => {
         eventsMap[ev.id] = ev.name;
         return `
@@ -233,16 +313,21 @@
               Active Holds: ${ev.active_holds} &nbsp;|&nbsp; Confirmed: ${ev.confirmed_bookings}
             </div>
             <div class="row">
-              <input id="seats-${ev.id}" type="number" min="1" max="${ev.available_seats || 1}" value="1" style="max-width:80px;" />
+              <input id="seats-${ev.id}" type="number" min="1" max="${ev.available_seats || 1}" value="${savedInputs['seats-' + ev.id] || 1}" style="max-width:80px;" />
               <button onclick="placeHold('${ev.id}')" ${ev.available_seats <= 0 ? "disabled" : ""}>
                 Hold Seats (2 min)
               </button>
+              <!-- NEW: View Ledger button (only visible to the event creator) -->
+              ${ev.created_by === currentUser.id
+                ? `<button class="btn-outline" onclick="openLedger('${ev.id}', '${escapeHtml(ev.name)}', ${ev.capacity}, ${ev.active_holds}, ${ev.confirmed_bookings}, ${ev.available_seats})">View Ledger</button>`
+                : ""}
             </div>
           </div>
         `;
       }).join("");
     }
 
+    
     async function loadMyBookings() {
       const { data, error } = await sb
         .from("bookings")
