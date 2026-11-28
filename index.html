@@ -361,15 +361,17 @@
       }
 
       container.innerHTML = data.map(b => {
-        const isHeld = b.status === "HELD";
-        const isConfirmed = b.status === "CONFIRMED";
+        const isExpired = b.status === "HELD" && new Date(b.expires_at).getTime() <= Date.now();
+        const effectiveStatus = isExpired ? "EXPIRED" : b.status;
+        const isHeld = effectiveStatus === "HELD";
+        const isConfirmed = effectiveStatus === "CONFIRMED";
         const evName = eventsMap[b.event_id] || "Event";
 
         return `
           <div class="item">
             <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
               <strong>${escapeHtml(evName)} (${b.seats} seat${b.seats > 1 ? "s" : ""})</strong>
-              <span class="badge badge-${b.status}">${b.status}</span>
+              <span class="badge badge-${effectiveStatus}">${effectiveStatus}</span>
             </div>
             ${isHeld ? `<div class="muted" style="margin-bottom:8px;">Expires in: <span class="timer" data-expires="${b.expires_at}">--:--</span></div>` : ""}
             <div class="row">
